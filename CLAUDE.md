@@ -121,7 +121,7 @@ Points that bite silently, because the code compiles either way:
   tests can assert on frame text without unwrapping a `tea.View`.
 - `viewport.New()` takes no dimensions; use `SetWidth`/`SetHeight`.
 
-`ultraviolet` is pinned to whatever bubbletea v2.0.8 selects. It is the
+`ultraviolet` is pinned to whatever the required bubbletea version selects. It is the
 rendering backend — do not bump it independently.
 
 ## Conventions
