@@ -6,6 +6,57 @@
 
 ## Deutsche Release Notes
 
+### v0.10.0 (2026-12-25)
+
+**Wer das fertige Binary von GitHub nutzt, sollte aktualisieren:** v0.9.0
+wurde mit Go 1.26.8 gebaut, dessen Standardbibliothek 13 bekannte
+Schwachstellen in Teilen enthält, die actop verwendet. Dieses Release
+entsteht mit mindestens Go 1.26.12, das sie behebt. Homebrew baut aus dem
+Quellcode mit der eigenen Go-Version.
+
+#### `actop update-container`
+
+- **Laufende Container werden nie mehr ungefragt gestoppt.** Ließ sich die
+  Containerliste nicht abrufen, nahm actop bisher an, dass nichts läuft,
+  stoppte den Dienst ohne Rückfrage und startete die Container danach nicht
+  wieder. Jetzt bricht es ab, bevor es etwas anhält.
+- **Dienst und Container kommen nach jeder Unterbrechung zurück** — auch wenn
+  das Terminalfenster geschlossen wird, bei Ctrl+C während des Neustarts,
+  bei Ausgabe in eine Pipe und wenn schon das Stoppen fehlschlägt.
+- Ctrl+C vor dem Stoppen des Dienstes bricht ab, ohne etwas zu verändern,
+  auch bei der Rückfrage.
+
+#### Logs
+
+- **Große Logs blockieren die Oberfläche nicht mehr.** actop zeigt die letzten
+  2000 Zeilen und folgt dann, statt erst das ganze Log abzuspielen.
+- Zeilen über 4 KiB werden gekürzt und mit „…“ markiert. Bisher beendete eine
+  Zeile über 1 MiB die Anzeige.
+- Schlägt `container logs` fehl, steht der Grund da statt nur „stream ended“.
+- Wer hochgescrollt hat, behält seine Stelle, während neue Zeilen eintreffen.
+
+#### Tabellen
+
+- **Lange Listen scrollen.** Bisher verschwand die Auswahl unter dem unteren
+  Rand. `PgDn`/`PgUp` und `Ctrl+↓`/`Ctrl+↑` blättern seitenweise wie in ctop,
+  `g`/`G` springen in Containers, Volumes und Images an Anfang und Ende.
+- **Die Auswahl bleibt am Container**, auch wenn sich die Reihenfolge ändert.
+  Verschwindet er, springt sie wie in ctop auf die erste Zeile.
+
+#### Weiteres
+
+- **Mehr Geheimnisse werden maskiert:** Variablen wie `GITHUB_PAT`,
+  `GPG_PASSPHRASE`, `PGPASS`, `DB_PW`, Webhooks und Connection-Strings,
+  Angaben wie `password=…` im Wert und bekannte Token-Formate.
+- Bei getrennter Verbindung wächst die Wartezeit gleichmäßig: 2, 4, 8, 16,
+  30 Sekunden. Bisher waren es gleich 4 bis 16.
+- Ein Abfragefehler verschwindet aus der Kopfzeile, sobald die Abfrage wieder
+  klappt.
+- Aktualisiert: bubbletea 2.4.1, bubbles 2.2.2, lipgloss 2.1.1. Zum Bauen aus
+  dem Quellcode ist mindestens Go 1.26.12 nötig.
+
+---
+
 ### v0.9.0 (2026-09-10)
 
 Die Container-Übersicht folgt jetzt ctops Tastenbelegung. **Drei Tasten
@@ -215,6 +266,56 @@ Erstes Release — ctop-ähnliche Terminal-UI für Apple Container (macOS 26, Ap
 ---
 
 ## English Release Notes
+
+### v0.10.0 (2026-12-25)
+
+**If you use the prebuilt binary from GitHub, please update:** v0.9.0 was
+built with Go 1.26.8, whose standard library has 13 known vulnerabilities in
+parts that actop uses. This release is built with Go 1.26.12 or newer, which
+fixes them. Homebrew builds from source with its own Go version.
+
+#### `actop update-container`
+
+- **Running containers are never stopped unasked.** When the container list
+  could not be read, actop used to assume that nothing was running, stopped
+  the service without asking and did not start the containers again. It now
+  gives up before stopping anything.
+- **The service and the containers come back after any interruption** — also
+  when the terminal window is closed, on Ctrl+C during the restart, with the
+  output piped, and when stopping the service fails in the first place.
+- Ctrl+C before the service stop ends the command without changing anything,
+  including at the prompt.
+
+#### Logs
+
+- **Large logs no longer block the interface.** actop shows the last 2000
+  lines and then follows, instead of replaying the whole log first.
+- Lines over 4 KiB are cut and marked with "…". A line over 1 MiB used to end
+  the view.
+- If `container logs` fails, the reason is shown instead of just "stream
+  ended".
+- A view that was scrolled up keeps its place while new lines arrive.
+
+#### Tables
+
+- **Long lists scroll.** The selection used to disappear below the bottom
+  edge. `PgDn`/`PgUp` and `Ctrl+↓`/`Ctrl+↑` move by page as in ctop, `g`/`G`
+  jump to the start and end in containers, volumes and images.
+- **The selection stays with its container** when the order changes. If the
+  container is gone, it returns to the first row, as in ctop.
+
+#### Also
+
+- **More secrets are masked:** variables such as `GITHUB_PAT`,
+  `GPG_PASSPHRASE`, `PGPASS`, `DB_PW`, webhooks and connection strings,
+  settings like `password=…` inside a value, and well-known token formats.
+- While disconnected, the wait between retries grows steadily: 2, 4, 8, 16,
+  30 seconds. It used to start at 4 to 16.
+- A poll error leaves the header as soon as that poll works again.
+- Updated: bubbletea 2.4.1, bubbles 2.2.2, lipgloss 2.1.1. Building from
+  source needs Go 1.26.12 or newer.
+
+---
 
 ### v0.9.0 (2026-09-10)
 

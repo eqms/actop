@@ -137,6 +137,12 @@ updateCheck = true       # täglicher Versionscheck; ACTOP_NO_UPDATE_CHECK=1 dea
   Releases — ohne Token, ohne Telemetrie, und nur nach Versionsnummern.
   Abschaltbar per `updateCheck = false` oder `ACTOP_NO_UPDATE_CHECK=1`.
 
+### Neu in v0.10
+
+- **Sicheres `update-container`**: stoppt nichts ohne Rückfrage und bringt Dienst und Container nach jeder Unterbrechung zurück
+- **Flüssige Logs**: die letzten 2000 Zeilen, danach fortlaufend — auch bei sehr großen Logs
+- **Scrollende Tabellen** mit seitenweisem Blättern; die Auswahl bleibt am Container
+
 ### Neu in v0.9
 
 - **Übersicht mit ctops Tasten**: `o`/`→` Detailansicht, `←` Logs, `w` Browser, `S` Einstellungen speichern, `H` Kopfzeile; Container starten und löschen über das Aktionsmenü
@@ -293,6 +299,12 @@ updateCheck = true       # daily release check; ACTOP_NO_UPDATE_CHECK=1 turns it
 - The update check queries `api.github.com` once a day for the latest
   releases — no token, no telemetry, version numbers only. Disable it with
   `updateCheck = false` or `ACTOP_NO_UPDATE_CHECK=1`.
+
+### New in v0.10
+
+- **Safe `update-container`**: stops nothing without asking and brings the service and containers back after any interruption
+- **Smooth logs**: the last 2000 lines, then follow — even for very large logs
+- **Scrolling tables** with paging; the selection stays with its container
 
 ### New in v0.9
 
