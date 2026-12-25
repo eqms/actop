@@ -55,8 +55,9 @@ func TestAPIServerDownSetsBackoff(t *testing.T) {
 	if app.backoff != backoffStart {
 		t.Errorf("backoff = %s, want %s", app.backoff, backoffStart)
 	}
-	// repeated failures double up to the cap
+	// an outage that lasts doubles it up to the cap
 	for i := 0; i < 10; i++ {
+		app.Update(tickMsg{})
 		app.Update(statsResultMsg{err: cli.ErrAPIServerDown})
 	}
 	if app.backoff != backoffMax {
@@ -66,6 +67,75 @@ func TestAPIServerDownSetsBackoff(t *testing.T) {
 	app.Update(listResultMsg{})
 	if !app.connOK || app.backoff != 0 {
 		t.Error("successful poll must reset connection state")
+	}
+}
+
+// A round of polls is two to five CLI calls. All of them fail while the API
+// server is down, which is still one failed attempt, not five.
+func TestBackoffDoublesOncePerRound(t *testing.T) {
+	app, _ := testApp()
+	failRound := func() {
+		app.Update(listResultMsg{err: cli.ErrAPIServerDown})
+		app.Update(statsResultMsg{err: cli.ErrAPIServerDown})
+		app.Update(volumesResultMsg{err: cli.ErrAPIServerDown})
+		app.Update(imagesResultMsg{err: cli.ErrAPIServerDown})
+	}
+	failRound()
+	for i, want := range []time.Duration{2, 4, 8, 16, 30, 30} {
+		app.Update(tickMsg{}) // schedules the next round after interval()
+		if got := app.interval(); got != want*time.Second {
+			t.Errorf("wait %d = %s, want %s", i+1, got, want*time.Second)
+		}
+		failRound()
+	}
+	app.retryNow()
+	failRound()
+	app.Update(tickMsg{})
+	if got := app.interval(); got != backoffStart {
+		t.Errorf("after a manual retry: wait = %s, want %s", got, backoffStart)
+	}
+}
+
+func TestPollErrorClearsWhenPollRecovers(t *testing.T) {
+	app, _ := testApp()
+	app.Update(statsResultMsg{err: errors.New("stats broke")})
+	app.Update(listResultMsg{})
+	if !strings.Contains(app.Body(), "stats broke") {
+		t.Error("a poll that still fails must stay visible while others succeed")
+	}
+	app.Update(statsResultMsg{})
+	if strings.Contains(app.Body(), "stats broke") {
+		t.Error("the error is still shown although the poll works again")
+	}
+}
+
+// The outcome of an action is news until the next one; polls do not touch it.
+func TestActionMessageSurvivesPolls(t *testing.T) {
+	app, _ := testApp()
+	app.Update(actionDoneMsg{action: "stop", id: "web"})
+	app.Update(statsResultMsg{err: errors.New("stats broke")})
+	if body := app.Body(); !strings.Contains(body, "stop web: ok") || !strings.Contains(body, "stats broke") {
+		t.Errorf("want both the action's outcome and the poll error:\n%s", body)
+	}
+	app.Update(statsResultMsg{})
+	app.Update(listResultMsg{})
+	if !strings.Contains(app.Body(), "stop web: ok") {
+		t.Error("a good poll must not wipe the action's outcome")
+	}
+}
+
+// Volumes are only polled while their tab is open, so nothing would ever
+// clear the error after leaving it.
+func TestTabPollErrorEndsWithTab(t *testing.T) {
+	app, _ := testApp()
+	app.Update(key('2'))
+	app.Update(volumesResultMsg{err: errors.New("volumes broke")})
+	if !strings.Contains(app.Body(), "volumes broke") {
+		t.Fatal("error not shown")
+	}
+	app.Update(key('1'))
+	if strings.Contains(app.Body(), "volumes broke") {
+		t.Error("error of a poll that no longer runs is still shown")
 	}
 }
 

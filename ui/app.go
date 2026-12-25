@@ -55,9 +55,24 @@ type App struct {
 	connOK    bool
 	lastOK    time.Time
 	backoff   time.Duration
+	retrying  bool // a round of polls has been scheduled with this backoff
 	sysDetail string
-	statusMsg string
+	statusMsg string // outcome of the last action, stays until the next one
+	// pollErrs holds the current error of every failing poll. Unlike
+	// statusMsg it is a state: an entry goes when its poll works again.
+	pollErrs map[pollSource]string
 }
+
+// pollSource names a polled CLI call, in the order errors are shown.
+type pollSource int
+
+const (
+	pollList pollSource = iota
+	pollStats
+	pollVolumes
+	pollImages
+	pollSources // count
+)
 
 func NewApp(client cli.Client, cfg config.Config, version string) *App {
 	app := &App{
@@ -71,6 +86,7 @@ func NewApp(client cli.Client, cfg config.Config, version string) *App {
 		sortReversed:  cfg.SortReversed,
 		allContainers: cfg.AllContainers,
 		connOK:        true,
+		pollErrs:      make(map[pollSource]string),
 	}
 	app.columns = resolveColumns(cfg.Columns)
 	app.tabs = []screen{newGridScreen(app), newVolumesScreen(app), newImagesScreen(app), newSystemScreen(app)}
@@ -109,6 +125,9 @@ func (a *App) switchTab(idx int) tea.Cmd {
 	}
 	a.activeTab = idx
 	a.stack[0] = a.tabs[idx]
+	// polled per tab: without the tab nothing would clear their errors
+	delete(a.pollErrs, pollVolumes)
+	delete(a.pollErrs, pollImages)
 	return a.tabFetchCmd()
 }
 
@@ -169,34 +188,42 @@ func (a *App) top() screen { return a.stack[len(a.stack)-1] }
 
 // retryNow resets the backoff and polls immediately.
 func (a *App) retryNow() tea.Cmd {
-	a.backoff = 0
+	a.backoff, a.retrying = 0, false
 	return tea.Batch(fetchListCmd(a.client, a.allContainers), fetchStatsCmd(a.client), a.tabFetchCmd())
 }
 
-func (a *App) handlePollError(err error) tea.Cmd {
+func (a *App) handlePollError(src pollSource, err error) tea.Cmd {
 	if errors.Is(err, cli.ErrAPIServerDown) {
 		wasOK := a.connOK
 		a.connOK = false
 		if a.backoff == 0 {
 			a.backoff = backoffStart
-		} else if a.backoff < backoffMax {
-			a.backoff *= 2
-			if a.backoff > backoffMax {
-				a.backoff = backoffMax
-			}
 		}
 		if wasOK {
 			return fetchSystemStatusCmd(a.client)
 		}
 		return nil
 	}
-	a.statusMsg = err.Error()
+	a.pollErrs[src] = err.Error()
 	return nil
 }
 
-func (a *App) markConnected() {
+// growBackoff doubles the wait before a round of polls is scheduled. It runs
+// once per tick, not per failure: all calls of a round fail together.
+func (a *App) growBackoff() {
+	if a.connOK {
+		return
+	}
+	if a.retrying {
+		a.backoff = min(a.backoff*2, backoffMax)
+	}
+	a.retrying = true
+}
+
+func (a *App) pollSucceeded(src pollSource) {
+	delete(a.pollErrs, src)
 	a.connOK = true
-	a.backoff = 0
+	a.backoff, a.retrying = 0, false
 	a.lastOK = time.Now()
 	a.sysDetail = ""
 }
@@ -244,6 +271,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.routeToTop(msg)
 
 	case tickMsg:
+		a.growBackoff()
 		return a, tea.Batch(
 			fetchListCmd(a.client, a.allContainers),
 			fetchStatsCmd(a.client),
@@ -253,33 +281,33 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case listResultMsg:
 		if m.err != nil {
-			return a, a.handlePollError(m.err)
+			return a, a.handlePollError(pollList, m.err)
 		}
-		a.markConnected()
+		a.pollSucceeded(pollList)
 		a.store.ApplyList(m.items)
 		return a, nil
 
 	case statsResultMsg:
 		if m.err != nil {
-			return a, a.handlePollError(m.err)
+			return a, a.handlePollError(pollStats, m.err)
 		}
-		a.markConnected()
+		a.pollSucceeded(pollStats)
 		a.store.ApplyStats(m.entries, m.ts, a.engine, a.hostCPUs)
 		return a, nil
 
 	case volumesResultMsg:
 		if m.err != nil {
-			return a, a.handlePollError(m.err)
+			return a, a.handlePollError(pollVolumes, m.err)
 		}
-		a.markConnected()
+		a.pollSucceeded(pollVolumes)
 		a.volumes = m.volumes
 		return a, nil
 
 	case imagesResultMsg:
 		if m.err != nil {
-			return a, a.handlePollError(m.err)
+			return a, a.handlePollError(pollImages, m.err)
 		}
-		a.markConnected()
+		a.pollSucceeded(pollImages)
 		a.images = m.images
 		return a, nil
 
@@ -383,10 +411,19 @@ func (a *App) header() string {
 		}
 	}
 
+	var notes []string
 	if a.statusMsg != "" {
+		notes = append(notes, a.statusMsg)
+	}
+	for src := range pollSources {
+		if msg, ok := a.pollErrs[src]; ok {
+			notes = append(notes, msg)
+		}
+	}
+	if len(notes) > 0 {
 		// carries container IDs and CLI stderr; sanitized here rather than at
 		// every assignment so no future call site can bypass it
-		return a.joinHeader(line, styleWarn.Render(safe(a.statusMsg)))
+		return a.joinHeader(line, styleWarn.Render(safe(strings.Join(notes, " · "))))
 	}
 	return a.joinHeader(line, "")
 }
