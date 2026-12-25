@@ -69,7 +69,7 @@ the selected row is highlighted with a cursor marker. Footer hint:
 `↑/↓ select · enter · esc`.
 
 ```
-┌─ picard-dev-db-19-native ──────┐
+┌─ example-db-2 ─────────────────┐
 │  ▸ Details          enter      │
 │    Logs             l          │
 │    Shell            e          │

@@ -43,8 +43,8 @@ func TestPathUsesXDGThenHome(t *testing.T) {
 	}
 
 	t.Setenv("XDG_CONFIG_HOME", "")
-	t.Setenv("HOME", "/home/picard")
-	want := filepath.Join("/home/picard", ".config", "actop", "config.toml")
+	t.Setenv("HOME", "/home/user")
+	want := filepath.Join("/home/user", ".config", "actop", "config.toml")
 	if got := Path(); got != want {
 		t.Errorf("Path() = %q, want %q", got, want)
 	}

@@ -35,7 +35,7 @@ func TestEnv(t *testing.T) {
 		{"url with port stays visible", "SERVICE_URL", "http://host:8080/path", "http://host:8080/path"},
 		{"user without password stays visible", "SERVICE_URL", "http://user@host/p", "http://user@host/p"},
 		{"at sign in path stays visible", "ASSET_URL", "https://cdn.example.com/a@b.png", "https://cdn.example.com/a@b.png"},
-		{"user stays visible", "POSTGRES_USER", "ownerp", "ownerp"},
+		{"user stays visible", "POSTGRES_USER", "appuser", "appuser"},
 		{"path", "PATH", "/usr/bin", "/usr/bin"},
 		{"empty value", "SECRET", "", ""},
 	}

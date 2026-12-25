@@ -25,9 +25,9 @@
 ### Task 1: Tap repo with actop formula
 
 **Files:**
-- Create: repo `eqms/homebrew-tap`, cloned to `/Users/picard/gitbase/homebrew-tap`
-- Create: `/Users/picard/gitbase/homebrew-tap/Formula/actop.rb`
-- Create: `/Users/picard/gitbase/homebrew-tap/README.md`
+- Create: repo `eqms/homebrew-tap`, cloned to `~/src/homebrew-tap`
+- Create: `~/src/homebrew-tap/Formula/actop.rb`
+- Create: `~/src/homebrew-tap/README.md`
 
 **Interfaces:**
 - Consumes: existing GitHub release tag `v0.4.0` of `eqms/actop` (tarball URL `https://github.com/eqms/actop/archive/refs/tags/v0.4.0.tar.gz`).
@@ -39,7 +39,7 @@
 gh repo create eqms/homebrew-tap --public --description "Homebrew tap for Equitania tools" --clone
 ```
 
-Run from `/Users/picard/gitbase/` so the clone lands at `/Users/picard/gitbase/homebrew-tap`. (If run elsewhere, move the clone there.)
+Run from `~/src/` so the clone lands at `~/src/homebrew-tap`. (If run elsewhere, move the clone there.)
 
 - [ ] **Step 2: Compute the v0.4.0 tarball checksum**
 
@@ -51,7 +51,7 @@ Note the 64-hex-char output — it replaces `SHA256_HERE` in the next step.
 
 - [ ] **Step 3: Write the formula**
 
-Create `/Users/picard/gitbase/homebrew-tap/Formula/actop.rb` (replace `SHA256_HERE` with the Step 2 value):
+Create `~/src/homebrew-tap/Formula/actop.rb` (replace `SHA256_HERE` with the Step 2 value):
 
 ```ruby
 class Actop < Formula
@@ -78,7 +78,7 @@ end
 
 - [ ] **Step 4: Write the tap README**
 
-Create `/Users/picard/gitbase/homebrew-tap/README.md`:
+Create `~/src/homebrew-tap/README.md`:
 
 ```markdown
 # Equitania Homebrew Tap
@@ -108,7 +108,7 @@ brew install eqms/tap/actop
 - [ ] **Step 5: Verify the formula locally (RED→GREEN equivalent)**
 
 ```bash
-brew install --build-from-source /Users/picard/gitbase/homebrew-tap/Formula/actop.rb
+brew install --build-from-source ~/src/homebrew-tap/Formula/actop.rb
 brew test actop
 actop -v
 ```
@@ -118,7 +118,7 @@ Expected: install succeeds; `brew test` passes; `actop -v` prints `actop version
 - [ ] **Step 6: Audit the formula**
 
 ```bash
-brew audit --strict --formula /Users/picard/gitbase/homebrew-tap/Formula/actop.rb
+brew audit --strict --formula ~/src/homebrew-tap/Formula/actop.rb
 ```
 
 Expected: no errors (style warnings that require the formula to live in a pushed tap may appear — rerun `brew audit --strict eqms/tap/actop` after Step 7 and fix anything it reports).
@@ -126,7 +126,7 @@ Expected: no errors (style warnings that require the formula to live in a pushed
 - [ ] **Step 7: Commit and push the tap**
 
 ```bash
-cd /Users/picard/gitbase/homebrew-tap
+cd ~/src/homebrew-tap
 git add Formula/actop.rb README.md
 git commit -m "[ADD] actop 0.4.0 formula and tap README"
 git push origin main
@@ -147,7 +147,7 @@ Expected: installs from the tap; `actop version 0.4.0, build homebrew`.
 ### Task 2: CI auto-update job in actop
 
 **Files:**
-- Modify: `/Users/picard/gitbase/actop/.github/workflows/ci.yml` (append a job after `release`)
+- Modify: `~/src/actop/.github/workflows/ci.yml` (append a job after `release`)
 
 **Interfaces:**
 - Consumes: formula line format from Task 1 (`  url "..."` / `  sha256 "..."`, two-space indent).
@@ -204,7 +204,7 @@ Note: `needs: release` orders the job after the GitHub release exists, but a
 - [ ] **Step 2: Validate the workflow syntax**
 
 ```bash
-cd /Users/picard/gitbase/actop
+cd ~/src/actop
 actionlint .github/workflows/ci.yml 2>/dev/null || python3 -c "import yaml,sys; yaml.safe_load(open('.github/workflows/ci.yml')); print('YAML OK')"
 ```
 
@@ -233,7 +233,7 @@ Expected: `anchors OK`; `git diff --stat` shows 0 or 2 changed lines (0 if the f
 - [ ] **Step 4: Commit**
 
 ```bash
-cd /Users/picard/gitbase/actop
+cd ~/src/actop
 git add .github/workflows/ci.yml
 git commit -m "[ADD] CI: auto-update Homebrew formula on tag release"
 ```
@@ -243,7 +243,7 @@ git commit -m "[ADD] CI: auto-update Homebrew formula on tag release"
 ### Task 3: actop README — Homebrew as primary install path
 
 **Files:**
-- Modify: `/Users/picard/gitbase/actop/README.md` (both the `### Installation` blocks — German section around line 30-38, English section around line 110-118)
+- Modify: `~/src/actop/README.md` (both the `### Installation` blocks — German section around line 30-38, English section around line 110-118)
 
 **Interfaces:**
 - Consumes: published tap from Task 1 (`brew install eqms/tap/actop`).
@@ -307,7 +307,7 @@ make build
 - [ ] **Step 3: Verify rendering and consistency**
 
 ```bash
-grep -n "brew install eqms/tap/actop" /Users/picard/gitbase/actop/README.md
+grep -n "brew install eqms/tap/actop" ~/src/actop/README.md
 ```
 
 Expected: exactly 2 matches (DE + EN).
@@ -315,7 +315,7 @@ Expected: exactly 2 matches (DE + EN).
 - [ ] **Step 4: Commit**
 
 ```bash
-cd /Users/picard/gitbase/actop
+cd ~/src/actop
 git add README.md
 git commit -m "[CHG] README: Homebrew install instructions (DE/EN)"
 ```
