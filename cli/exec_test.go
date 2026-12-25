@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -138,5 +140,45 @@ func TestSystemStopArgs(t *testing.T) {
 	c := fakeBinary(t, `[ "$*" = "system stop" ] || { echo "got: $*" >&2; exit 1; }`, 1024)
 	if err := c.SystemStop(context.Background()); err != nil {
 		t.Errorf("SystemStop: %v", err)
+	}
+}
+
+// Ctrl+C reaches the terminal's whole foreground process group. A `system
+// start` that brings the service back after an interrupted update must not be
+// in it, or a second Ctrl+C leaves the machine without its containers.
+func TestRunUsesOwnProcessGroup(t *testing.T) {
+	dir := t.TempDir()
+	pidFile, release := filepath.Join(dir, "pid"), filepath.Join(dir, "release")
+	c := fakeBinary(t, `echo $$ > "`+pidFile+`.tmp"; mv "`+pidFile+`.tmp" "`+pidFile+`"
+while [ ! -e "`+release+`" ]; do sleep 0.05; done`, 1024)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- c.SystemStart(ctx) }()
+
+	var pid int
+	for pid == 0 {
+		select {
+		case err := <-done:
+			t.Fatalf("child ended early: %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if b, err := os.ReadFile(pidFile); err == nil { // #nosec G304 -- test temp dir
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+	}
+	pgid, err := syscall.Getpgid(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pgid != pid {
+		t.Errorf("child %d is in process group %d, want its own", pid, pgid)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("SystemStart: %v", err)
 	}
 }

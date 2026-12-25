@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"syscall"
 	"time"
 )
 
@@ -63,6 +64,10 @@ func (c *ExecClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	// caller-supplied names are guarded by the POSIX "--" terminator below
 	cmd := exec.CommandContext(ctx, c.bin(), args...)
 	cmd.WaitDelay = waitDelay
+	// Out of the terminal's foreground group: only ctx ends these calls, not a
+	// Ctrl+C that hits `system start` while it brings the service back. They
+	// have no terminal input, so being in the background does not matter.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stderr := &capBuffer{cap: maxStderr}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()

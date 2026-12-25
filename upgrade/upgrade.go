@@ -27,16 +27,18 @@ const (
 	startTimeout = 120 * time.Second
 )
 
-// ErrAborted means the user declined before anything was changed.
+// ErrAborted means the user declined or interrupted before anything was
+// changed.
 var ErrAborted = errors.New("aborted -- nothing was changed")
 
 // Outcome is what became of one container that was running before.
 type Outcome int
 
 const (
-	Restarted   Outcome = iota
-	StartFailed         // it still exists but would not start
-	Gone                // deleted with the service, i.e. it ran with --rm
+	Restarted    Outcome = iota
+	StartFailed          // it still exists but would not start
+	Gone                 // deleted with the service, i.e. it ran with --rm
+	StillRunning         // never stopped, because the service stop failed
 )
 
 type ContainerResult struct {
@@ -51,7 +53,7 @@ type Report struct {
 	Before, After, Latest string
 	UpToDate              bool
 	Service               string // `container system status` afterwards
-	ScriptErr             error  // Apple's updater failed
+	ScriptErr             error  // Apple's updater failed or was not run
 	ServiceErr            error  // the service did not come back
 	Containers            []ContainerResult
 }
@@ -89,66 +91,105 @@ func (r *Runner) step(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.Out, "→ "+format+"\n", args...)
 }
 
-// Run returns an error only for failures before the service is stopped;
+// Run returns an error only for failures before it touches the service;
 // from there on it carries on as far as it can -- a failed update must not
 // leave the machine without its containers -- and puts every failure into
-// the report.
+// the report. Cancelling ctx follows the same line: before the service stop
+// it aborts, afterwards it only keeps the updater from being started.
 func (r *Runner) Run(ctx context.Context) (Report, error) {
+	rep, running, err := r.prepare(ctx)
+	if ctx.Err() != nil {
+		// whatever error the interrupt caused on the way is not worth telling
+		return Report{}, ErrAborted
+	}
+	if err != nil || rep.UpToDate {
+		return rep, err
+	}
+	return r.update(ctx, rep, running), nil
+}
+
+// prepare does everything that leaves the service alone: versions, the list
+// of running containers and the question.
+func (r *Runner) prepare(ctx context.Context) (rep Report, running []string, err error) {
 	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	before, err := r.Client.Version(rctx)
 	cancel()
 	if err != nil {
-		return Report{}, fmt.Errorf("cannot read the installed container version: %w", err)
+		return Report{}, nil, fmt.Errorf("cannot read the installed container version: %w", err)
 	}
 	cur, ok := update.Parse(before)
 	if !ok {
-		return Report{}, fmt.Errorf("unrecognised container version %q", redact.Line(before))
+		return Report{}, nil, fmt.Errorf("unrecognised container version %q", redact.Line(before))
 	}
 
 	latest, ok := r.Latest(ctx)
 	if !ok {
-		return Report{}, errors.New("could not look up the latest Apple Container release on GitHub -- nothing was stopped")
+		return Report{}, nil, errors.New("could not look up the latest Apple Container release on GitHub -- nothing was stopped")
 	}
-	rep := Report{Before: cur.String(), Latest: latest}
+	rep = Report{Before: cur.String(), Latest: latest}
 	if remote, ok := update.Parse(latest); !ok || !cur.Less(remote) {
 		rep.UpToDate = true
-		return rep, nil
+		return rep, nil, nil
 	}
 
 	if _, err := os.Stat(r.Script); err != nil {
-		return Report{}, fmt.Errorf("the updater from Apple's package, %s, is missing (%w); install the new release from https://github.com/apple/container/releases", r.Script, err)
+		return Report{}, nil, fmt.Errorf("the updater from Apple's package, %s, is missing (%w); install the new release from https://github.com/apple/container/releases", r.Script, err)
 	}
 
-	running := r.runningIDs(ctx)
+	running, err = r.runningIDs(ctx)
+	if err != nil {
+		return Report{}, nil, fmt.Errorf("cannot tell which containers are running, nothing was stopped: %w", err)
+	}
 	_, _ = fmt.Fprintf(r.Out, "Apple Container %s → %s\n", rep.Before, latest)
 	if len(running) > 0 {
 		q := fmt.Sprintf("Stopping the container service also stops %d running container(s): %s. Continue?",
 			len(running), redact.Line(strings.Join(running, ", ")))
 		if !r.Confirm(q) {
-			return Report{}, ErrAborted
+			return Report{}, nil, ErrAborted
 		}
 	}
 
+	return rep, running, nil
+}
+
+// update is the part that has to run to its end: once the service is being
+// stopped, it and the containers have to come back whatever happens, so an
+// interrupt no longer cancels anything. A SIGTERM sent to actop alone lets
+// the updater finish; Ctrl+C reaches the updater directly.
+func (r *Runner) update(ctx context.Context, rep Report, running []string) Report {
+	interrupted := ctx.Err
+	ctx = context.WithoutCancel(ctx)
+
 	r.step("stopping the container service")
 	sctx, cancel := context.WithTimeout(ctx, stopTimeout)
-	err = r.Client.SystemStop(sctx)
+	stopErr := r.Client.SystemStop(sctx)
 	cancel()
-	if err != nil {
-		return Report{}, fmt.Errorf("container system stop failed, update not attempted: %w", err)
+
+	switch {
+	case stopErr != nil:
+		rep.ScriptErr = fmt.Errorf("not run, the container service did not stop: %w", stopErr)
+	case interrupted() != nil:
+		rep.ScriptErr = errors.New("not run, interrupted")
+	default:
+		r.step("running %s", r.Script)
+		rep.ScriptErr = r.RunScript(ctx, r.Script)
 	}
 
-	r.step("running %s", r.Script)
-	rep.ScriptErr = r.RunScript(ctx, r.Script)
-
-	r.step("starting the container service")
-	sctx, cancel = context.WithTimeout(ctx, startTimeout)
-	rep.ServiceErr = r.Client.SystemStart(sctx)
-	cancel()
+	// A failed stop may have taken the service down half way or not at all.
+	if stopErr == nil || !r.serviceUp(ctx) {
+		if interrupted() != nil {
+			r.step("interrupted -- bringing the container service back first")
+		}
+		r.step("starting the container service")
+		sctx, cancel = context.WithTimeout(ctx, startTimeout)
+		rep.ServiceErr = r.Client.SystemStart(sctx)
+		cancel()
+	}
 	if rep.ServiceErr == nil {
 		rep.Containers = r.restart(ctx, running)
 	}
 
-	rctx, cancel = context.WithTimeout(ctx, readTimeout)
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if after, err := r.Client.Version(rctx); err == nil {
 		rep.After = after
@@ -158,17 +199,28 @@ func (r *Runner) Run(ctx context.Context) (Report, error) {
 	} else {
 		rep.Service = "not running (" + err.Error() + ")"
 	}
-	return rep, nil
+	return rep
+}
+
+func (r *Runner) serviceUp(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	st, err := r.Client.SystemStatus(ctx)
+	return err == nil && st != nil && st.Status == "running"
 }
 
 // runningIDs lists the running containers. A service that is already down
-// has none, which is not an error here.
-func (r *Runner) runningIDs(ctx context.Context) []string {
+// has none. Any other failure means they are unknown, and stopping the
+// service would take them down unasked and for good.
+func (r *Runner) runningIDs(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	items, err := r.Client.List(ctx, false)
+	if errors.Is(err, cli.ErrAPIServerDown) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var ids []string
 	for _, it := range items {
@@ -176,7 +228,7 @@ func (r *Runner) runningIDs(ctx context.Context) []string {
 			ids = append(ids, it.ID)
 		}
 	}
-	return ids
+	return ids, nil
 }
 
 // restart starts the containers that were running before. Those that no
@@ -186,18 +238,24 @@ func (r *Runner) restart(ctx context.Context, ids []string) []ContainerResult {
 	if len(ids) == 0 {
 		return nil
 	}
-	r.step("starting %s", redact.Line(strings.Join(ids, ", ")))
+	r.step("bringing back %s", redact.Line(strings.Join(ids, ", ")))
 	lctx, cancel := context.WithTimeout(ctx, readTimeout)
 	items, listErr := r.Client.List(lctx, true)
 	cancel()
 	exists := make(map[string]bool, len(items))
+	up := make(map[string]bool, len(items))
 	for _, it := range items {
 		exists[it.ID] = true
+		up[it.ID] = it.Status != nil && it.Status.State == "running"
 	}
 	out := make([]ContainerResult, 0, len(ids))
 	for _, id := range ids {
 		if listErr == nil && !exists[id] {
 			out = append(out, ContainerResult{ID: id, Outcome: Gone})
+			continue
+		}
+		if up[id] {
+			out = append(out, ContainerResult{ID: id, Outcome: StillRunning})
 			continue
 		}
 		sctx, cancel := context.WithTimeout(ctx, startTimeout)
@@ -243,7 +301,7 @@ func (r Report) Write(w io.Writer) {
 		p("  containers  none were running")
 		return
 	}
-	var restarted, failed, gone int
+	var restarted, failed, gone, still int
 	for _, c := range r.Containers {
 		switch c.Outcome {
 		case Restarted:
@@ -252,9 +310,15 @@ func (r Report) Write(w io.Writer) {
 			failed++
 		case Gone:
 			gone++
+		case StillRunning:
+			still++
 		}
 	}
-	p("  containers  %d restarted, %d failed, %d gone", restarted, failed, gone)
+	summary := fmt.Sprintf("%d restarted, %d failed, %d gone", restarted, failed, gone)
+	if still > 0 {
+		summary += fmt.Sprintf(", %d still running", still)
+	}
+	p("  containers  %s", summary)
 	for _, c := range r.Containers {
 		id := redact.Line(c.ID)
 		switch c.Outcome {
@@ -264,6 +328,8 @@ func (r Report) Write(w io.Writer) {
 			p("    ✗ %s  start failed: %s", id, redact.Line(c.Err.Error()))
 		case Gone:
 			p("    – %s  no longer exists (it ran with --rm)", id)
+		case StillRunning:
+			p("    ✓ %s  still running", id)
 		}
 	}
 }

@@ -173,14 +173,207 @@ func TestNothingRunningSkipsQuestion(t *testing.T) {
 	}
 }
 
-func TestStopFailureAbortsBeforeUpdater(t *testing.T) {
+// failList makes the pre-update container list fail with err; the list after
+// the restart keeps working.
+func (f *fixture) failList(err error) {
+	list := f.mock.ListFn
+	f.mock.ListFn = func(ctx context.Context, all bool) ([]cli.ListItem, error) {
+		if !all {
+			return nil, err
+		}
+		return list(ctx, all)
+	}
+}
+
+// Not knowing what runs is not the same as nothing running: going on would
+// stop containers without asking and never start them again.
+func TestListFailureStopsNothing(t *testing.T) {
+	f := newFixture(t, []string{"web"}, []string{"web"})
+	f.failList(context.DeadlineExceeded)
+	if _, err := f.runner.Run(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the list failure", err)
+	}
+	if got := f.calls(); len(got) != 0 || f.scriptRan {
+		t.Errorf("calls = %v, script ran = %v, want nothing", got, f.scriptRan)
+	}
+}
+
+// A service that is already down runs nothing; the update goes ahead.
+func TestServiceAlreadyDownUpdates(t *testing.T) {
+	f := newFixture(t, nil, nil)
+	f.failList(cli.ErrAPIServerDown)
+	if _, err := f.runner.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !f.scriptRan {
+		t.Error("updater did not run")
+	}
+}
+
+// A stop that fails or times out may have taken the service down half way, so
+// the updater must not run but service and containers have to come back.
+func TestStopFailureBringsServiceBack(t *testing.T) {
 	f := newFixture(t, []string{"web"}, []string{"web"})
 	f.failOn("SystemStop", "")
-	if _, err := f.runner.Run(context.Background()); err == nil {
-		t.Fatal("a failed service stop must be an error")
+	f.mock.SystemStatusFn = func(context.Context) (*cli.SystemStatus, error) {
+		return nil, cli.ErrAPIServerDown
+	}
+	rep, err := f.runner.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
 	}
 	if f.scriptRan {
-		t.Error("updater ran although the service is still up")
+		t.Error("updater ran although the service did not stop cleanly")
+	}
+	want := []string{"SystemStop", "SystemStart", "Start web"}
+	if got := f.calls(); !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+	if rep.OK() {
+		t.Error("a failed service stop must fail the report")
+	}
+}
+
+// If the stop had no effect at all, there is nothing to bring back.
+func TestStopFailureLeavesRunningServiceAlone(t *testing.T) {
+	f := newFixture(t, []string{"web"}, nil)
+	f.failOn("SystemStop", "")
+	f.mock.ListFn = func(context.Context, bool) ([]cli.ListItem, error) {
+		return []cli.ListItem{{ID: "web", Status: &cli.Status{State: "running"}}}, nil
+	}
+	rep, err := f.runner.Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := f.calls(); !slices.Equal(got, []string{"SystemStop"}) {
+		t.Errorf("calls = %v, want nothing after the failed stop", got)
+	}
+	var b bytes.Buffer
+	rep.Write(&b)
+	if !strings.Contains(b.String(), "web  still running") {
+		t.Errorf("report must say that web never stopped:\n%s", b.String())
+	}
+	if rep.OK() {
+		t.Error("a failed service stop must fail the report")
+	}
+}
+
+// Interrupted while nothing has been stopped yet: leave it that way.
+func TestInterruptBeforeStopStopsNothing(t *testing.T) {
+	f := newFixture(t, []string{"web"}, []string{"web"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.runner.Confirm = func(string) bool { cancel(); return true }
+	if _, err := f.runner.Run(ctx); !errors.Is(err, ErrAborted) {
+		t.Errorf("err = %v, want ErrAborted", err)
+	}
+	if got := f.calls(); len(got) != 0 || f.scriptRan {
+		t.Errorf("calls = %v, script ran = %v, want nothing", got, f.scriptRan)
+	}
+}
+
+// A lookup cut short by Ctrl+C is the user's doing, not GitHub's.
+func TestInterruptDuringPreparationIsAnAbort(t *testing.T) {
+	steps := map[string]func(f *fixture, cancel context.CancelFunc){
+		"version": func(f *fixture, cancel context.CancelFunc) {
+			f.mock.VersionErr = context.Canceled
+			cancel()
+		},
+		"lookup": func(f *fixture, cancel context.CancelFunc) {
+			f.runner.Latest = func(context.Context) (string, bool) { cancel(); return "", false }
+		},
+		"list": func(f *fixture, cancel context.CancelFunc) {
+			f.failList(context.Canceled)
+			latest := f.runner.Latest
+			f.runner.Latest = func(ctx context.Context) (string, bool) { cancel(); return latest(ctx) }
+		},
+	}
+	for name, setup := range steps {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, []string{"web"}, []string{"web"})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			setup(f, cancel)
+			if _, err := f.runner.Run(ctx); !errors.Is(err, ErrAborted) {
+				t.Errorf("err = %v, want ErrAborted", err)
+			}
+			if got := f.calls(); len(got) != 0 || f.scriptRan {
+				t.Errorf("calls = %v, script ran = %v, want nothing", got, f.scriptRan)
+			}
+		})
+	}
+}
+
+// Nothing is brought back when the failed stop left the service running.
+func TestInterruptedStopWithoutEffectAnnouncesNoRestart(t *testing.T) {
+	f := newFixture(t, nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.mock.ActionFn = func(context.Context, string, string) error {
+		cancel()
+		return errors.New("stop failed")
+	}
+	if _, err := f.runner.Run(ctx); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if strings.Contains(f.out.String(), "bringing the container service back") {
+		t.Errorf("announces a restart that does not happen:\n%s", f.out.String())
+	}
+}
+
+// interruptDuring cancels the run while method executes and makes every later
+// call fail on a dead context, as the real client's subprocesses would.
+func (f *fixture) interruptDuring(method string, cancel context.CancelFunc) {
+	f.mock.ActionFn = func(ctx context.Context, m, _ string) error {
+		if m == method {
+			cancel()
+		}
+		return ctx.Err()
+	}
+}
+
+func TestInterruptDuringStopSkipsUpdater(t *testing.T) {
+	f := newFixture(t, []string{"web"}, []string{"web"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.interruptDuring("SystemStop", cancel)
+	rep, err := f.runner.Run(ctx)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if f.scriptRan {
+		t.Error("updater started after the interrupt")
+	}
+	want := []string{"SystemStop", "SystemStart", "Start web"}
+	if got := f.calls(); !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+	if rep.ServiceErr != nil || len(rep.Containers) != 1 || rep.Containers[0].Outcome != Restarted {
+		t.Errorf("service and containers must be back: %+v", rep)
+	}
+	if rep.OK() {
+		t.Error("an update that never ran must fail the report")
+	}
+}
+
+func TestInterruptDuringUpdaterStillRestarts(t *testing.T) {
+	f := newFixture(t, []string{"web"}, []string{"web"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.interruptDuring("", cancel) // only makes calls honour their context
+	f.runner.RunScript = func(ctx context.Context, _ string) error {
+		cancel()
+		if ctx.Err() != nil {
+			t.Error("the updater must not be killed half way through an installation")
+		}
+		return errors.New("signal: interrupt")
+	}
+	rep, err := f.runner.Run(ctx)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if rep.ServiceErr != nil || len(rep.Containers) != 1 || rep.Containers[0].Outcome != Restarted {
+		t.Errorf("service and containers must be back: %+v", rep)
 	}
 }
 

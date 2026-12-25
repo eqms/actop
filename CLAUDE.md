@@ -48,7 +48,8 @@ upgrade/  `actop update-container`: stop service, Apple's updater, restart, repo
 `upgrade` is the only code that stops the container service
 (`cli.Client.SystemStop`/`SystemStart`); the TUI never calls either. Its
 rule: fail before the service stop, carry on after it — a failed or
-interrupted update must still bring the service and containers back.
+interrupted update must still bring the service and containers back. A stop
+that itself fails counts as "after"; an unreadable container list as "before".
 
 **Menus and grid keys follow the real ctop.** Menu entries show their key
 (`[l] log view`) and fire on it; only actions valid for the current state are

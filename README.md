@@ -98,9 +98,12 @@ Version vorher und nachher, Zustand des Dienstes und je Container
 „restarted“, „start failed“ oder „no longer exists“ — letzteres für Container,
 die mit `--rm` liefen und von Apple beim Stoppen gelöscht werden.
 
-Schlägt der Updater fehl oder wird er mit Ctrl+C abgebrochen, startet actop
-Dienst und Container trotzdem wieder. Der Exit-Code ist `0`, wenn alles
-zurück ist, sonst `1`.
+Lässt sich nicht feststellen, welche Container laufen, bricht actop ab, ohne
+etwas anzuhalten. Ctrl+C vor dem Stoppen des Dienstes bricht ebenfalls
+folgenlos ab. Danach gilt: Schlägt das Stoppen oder der Updater fehl, wird mit
+Ctrl+C abgebrochen oder das Terminalfenster geschlossen, startet actop Dienst
+und Container trotzdem wieder. Der Exit-Code ist `0`, wenn alles zurück ist
+und der Updater durchlief, sonst `1`.
 
 ### Konfiguration
 
@@ -248,9 +251,12 @@ before and after, the service state, and per container "restarted", "start
 failed" or "no longer exists" — the latter for containers that ran with
 `--rm`, which Apple deletes when the service stops.
 
-If the updater fails or is interrupted with Ctrl+C, actop still brings the
-service and the containers back. The exit code is `0` when everything is
-back, `1` otherwise.
+If actop cannot tell which containers are running, it gives up without
+stopping anything. Ctrl+C before the service stop also ends it without
+consequences. From then on, actop still brings the service and the containers
+back if the stop or the updater fails, on Ctrl+C, or when the terminal window
+is closed. The exit code is `0` when everything is back and the updater
+succeeded, `1` otherwise.
 
 ### Configuration
 
