@@ -25,7 +25,7 @@ make clean
 
 go test ./ui/ -run TestProgramRendersAndQuits -v      # single test
 go test ./ui/ -run 'Escape|Columns' -race             # pattern
-go run golang.org/x/vuln/cmd/govulncheck@v1.5.0 ./... # as CI runs it
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... # as CI runs it
 ```
 
 The test suite needs no `container` binary and no running API server:
