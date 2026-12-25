@@ -35,7 +35,7 @@ var helpEntries = [][2]string{
 	{"f", "filter"},
 	{"a", "toggle stopped containers"},
 	{"H", "toggle header"},
-	{"j/k", "navigate"},
+	{"j/k", "navigate; pgup/pgdn by page, g/G to first/last"},
 	{"h/?", "this help"},
 	{"q", "quit / back"},
 }

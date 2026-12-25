@@ -1,14 +1,21 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/eqms/actop/cli"
 )
 
-// maxLogLines bounds the in-memory log buffer (container logs has no --tail).
-const maxLogLines = 2000
+// The log buffer is bounded in lines and in bytes: the viewport measures all
+// of it on every refresh.
+const (
+	maxLogLines = cli.LogTail
+	maxLogBytes = 1 << 20
+)
 
 // logsScreen streams `container logs --follow` into a viewport.
 type logsScreen struct {
@@ -16,6 +23,7 @@ type logsScreen struct {
 	id      string
 	session *logSession
 	lines   []string
+	size    int // bytes in lines
 	vp      viewport.Model
 	ready   bool
 	ended   bool
@@ -52,28 +60,16 @@ func (l *logsScreen) update(msg tea.Msg) (screen, tea.Cmd) {
 			l.close()
 			return nil, nil
 		}
-	case logLineMsg:
-		atBottom := l.vp.AtBottom()
-		// Container stdout is untrusted: strip escape sequences and control
-		// chars before the line reaches the terminal renderer.
-		l.lines = append(l.lines, safe(m.line))
-		if len(l.lines) > maxLogLines {
-			l.lines = l.lines[len(l.lines)-maxLogLines:]
-		}
-		if l.ready {
-			l.vp.SetContent(strings.Join(l.lines, "\n"))
-			if atBottom {
-				l.vp.GotoBottom()
-			}
-		}
-		if l.session == nil {
-			// close() ran while this line was in flight; keep the text, but
-			// do not wait on a channel that no longer has a producer
+	case logLinesMsg:
+		if m.session != l.session {
 			return l, nil
 		}
-		return l, waitForLogCmd(l.session.ch)
+		l.append(m.lines)
+		return l, waitForLogCmd(l.session)
 	case logStreamEndMsg:
-		l.ended, l.err = true, m.err
+		if m.session == l.session {
+			l.ended, l.err = true, m.err
+		}
 		return l, nil
 	case tea.WindowSizeMsg:
 		l.ready = false
@@ -81,6 +77,35 @@ func (l *logsScreen) update(msg tea.Msg) (screen, tea.Cmd) {
 	var cmd tea.Cmd
 	l.vp, cmd = l.vp.Update(msg)
 	return l, cmd
+}
+
+// append adds lines to the buffer, drops the oldest beyond its bounds and
+// refreshes the viewport: following if it was at the end, otherwise with the
+// same text in view.
+func (l *logsScreen) append(lines []string) {
+	for _, line := range lines {
+		// Container stdout is untrusted: strip escape sequences and control
+		// chars before the line reaches the terminal renderer.
+		line = safe(line)
+		l.lines = append(l.lines, line)
+		l.size += len(line)
+	}
+	drop := 0
+	for len(l.lines)-drop > maxLogLines || l.size > maxLogBytes {
+		l.size -= len(l.lines[drop])
+		drop++
+	}
+	l.lines = slices.Delete(l.lines, 0, drop)
+	if !l.ready {
+		return
+	}
+	atBottom, offset := l.vp.AtBottom(), l.vp.YOffset()
+	l.vp.SetContent(strings.Join(l.lines, "\n"))
+	if atBottom {
+		l.vp.GotoBottom()
+	} else {
+		l.vp.SetYOffset(offset - drop)
+	}
 }
 
 func (l *logsScreen) view(width, height int) string {

@@ -52,7 +52,8 @@ make build
 | `tab` / `1`–`4` | Tabs: Containers / Volumes / Images / System |
 | `enter` | Aktionsmenü wie in ctop: nur die Aktionen, die im aktuellen Zustand gehen, jede mit ihrer Taste (`[l] log view`, `[s] stop`, …) — auch in Volumes/Images |
 | `o` / `→` | Detailansicht (single view) |
-| `l` / `←` | Logs (follow) |
+| `l` / `←` | Logs: die letzten 2000 Zeilen, danach fortlaufend |
+| `j` / `k`, `↓` / `↑` | Auswahl bewegen; `PgDn` / `PgUp` (auch `Ctrl+↓` / `Ctrl+↑`) seitenweise, `g` / `G` zum Anfang / Ende |
 | `e` | Shell im Container (fish→zsh→bash→sh) |
 | `w` | Published Port (localhost:…) bzw. Container-IP im Browser öffnen |
 | `c` | Grid-Spalten konfigurieren |
@@ -67,7 +68,8 @@ make build
 | `q` | Beenden bzw. Ansicht schließen |
 
 `r` startet bei getrennter Verbindung außerdem einen sofortigen Reconnect.
-Die Übersicht folgt ctop; `X` und `K` sind actop-Zusätze, die ctop nicht
+Die Auswahl bleibt wie in ctop am Container, auch wenn sich die Reihenfolge
+ändert. Die Übersicht folgt ctop; `X` und `K` sind actop-Zusätze, die ctop nicht
 belegt. Starten und Löschen von Containern laufen über das Aktionsmenü.
 `S` überschreibt die `config.toml`: Poll-Intervall, Shell und Update-Check
 bleiben erhalten, Kommentare in der Datei nicht.
@@ -206,7 +208,8 @@ make build
 | `tab` / `1`–`4` | Tabs: containers / volumes / images / system |
 | `enter` | Action menu as in ctop: only the actions that apply to the current state, each with its key (`[l] log view`, `[s] stop`, …) — also on volumes/images |
 | `o` / `→` | Single view (details) |
-| `l` / `←` | Logs (follow) |
+| `l` / `←` | Logs: the last 2000 lines, then follow |
+| `j` / `k`, `↓` / `↑` | Move the selection; `PgDn` / `PgUp` (also `Ctrl+↓` / `Ctrl+↑`) by page, `g` / `G` to the start / end |
 | `e` | Shell inside the container (fish→zsh→bash→sh) |
 | `w` | Open published port (localhost:…) or container IP in the browser |
 | `c` | Configure grid columns |
@@ -221,6 +224,7 @@ make build
 | `q` | Quit or close view |
 
 `r` also triggers an immediate reconnect while the API server is unreachable.
+As in ctop, the selection stays with its container when the order changes.
 The grid follows ctop; `X` and `K` are actop extras that ctop leaves unbound.
 Containers are started and deleted through the action menu. `S` overwrites
 `config.toml`: poll interval, shell and update check are kept, comments in

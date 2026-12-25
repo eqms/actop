@@ -43,8 +43,16 @@ type actionDoneMsg struct {
 
 type execFinishedMsg struct{ err error }
 
-type logLineMsg struct{ line string }
+// The log messages name their session: one still in flight when its screen
+// closes is delivered to whatever screen is on top by then.
+type logLinesMsg struct {
+	session *logSession
+	lines   []string
+}
 
-type logStreamEndMsg struct{ err error }
+type logStreamEndMsg struct {
+	session *logSession
+	err     error
+}
 
 type updatesMsg struct{ result update.Result }

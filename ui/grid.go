@@ -14,7 +14,7 @@ import (
 // gridScreen is the base screen: the compact container table.
 type gridScreen struct {
 	app       *App
-	cursor    int
+	cursor    listCursor
 	filter    textinput.Model
 	filtering bool
 }
@@ -30,15 +30,20 @@ func (g *gridScreen) rows() []*model.Container {
 	return g.app.store.Snapshot(g.filter.Value(), g.app.sortField, g.app.sortReversed)
 }
 
+func containerIDs(rows []*model.Container) []string {
+	ids := make([]string, len(rows))
+	for i, c := range rows {
+		ids[i] = c.ID
+	}
+	return ids
+}
+
 func (g *gridScreen) selected() *model.Container {
 	rows := g.rows()
 	if len(rows) == 0 {
 		return nil
 	}
-	if g.cursor >= len(rows) {
-		g.cursor = len(rows) - 1
-	}
-	return rows[g.cursor]
+	return rows[g.cursor.index(containerIDs(rows))]
 }
 
 func (g *gridScreen) update(msg tea.Msg) (screen, tea.Cmd) {
@@ -64,21 +69,12 @@ func (g *gridScreen) update(msg tea.Msg) (screen, tea.Cmd) {
 		return g, nil
 	}
 
+	if g.cursor.key(key.String(), containerIDs(g.rows())) {
+		return g, nil
+	}
 	switch key.String() {
 	case "q", "ctrl+c":
 		return g, tea.Quit
-	case "j", "down":
-		if g.cursor < len(g.rows())-1 {
-			g.cursor++
-		}
-	case "k", "up":
-		if g.cursor > 0 {
-			g.cursor--
-		}
-	case "g", "home":
-		g.cursor = 0
-	case "G", "end":
-		g.cursor = len(g.rows()) - 1
 	case "s":
 		return g, g.app.push(newSortMenu(g.app))
 	case "r":
@@ -238,7 +234,15 @@ func (g *gridScreen) view(width, height int) string {
 	b.WriteString(styleColHead.Render(strings.Join(head, "  ")))
 	b.WriteString("\n")
 
-	for i, c := range rows {
+	showFilter := g.filtering || g.filter.Value() != ""
+	other := 1 // column heads
+	if showFilter {
+		other += 2
+	}
+	ids := containerIDs(rows)
+	selected := g.cursor.index(ids)
+	start, end := g.cursor.window(ids, height, other)
+	for i, c := range rows[start:end] {
 		cells := make([]string, len(cols))
 		for j, col := range cols {
 			text := pad(col.cell(c, now), col.width)
@@ -251,7 +255,7 @@ func (g *gridScreen) view(width, height int) string {
 			cells[j] = text
 		}
 		line := strings.Join(cells, "  ")
-		if i == g.cursor {
+		if start+i == selected {
 			line = styleSelected.Render(strings.Join(stripStyles(cols, c, now), "  "))
 		}
 		b.WriteString(line)
@@ -263,7 +267,7 @@ func (g *gridScreen) view(width, height int) string {
 		b.WriteString("\n")
 	}
 
-	if g.filtering || g.filter.Value() != "" {
+	if showFilter {
 		b.WriteString("\n")
 		b.WriteString("filter: " + g.filter.View())
 		b.WriteString("\n")

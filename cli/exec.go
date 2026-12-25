@@ -9,6 +9,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -28,6 +29,9 @@ const (
 	// pipes; without this, Wait blocks on those descendants indefinitely and
 	// takes the calling goroutine -- for log sessions, the UI -- with it.
 	waitDelay = time.Second
+	// LogTail is how many of the last log lines LogsCmd replays before it
+	// follows. Without a limit the CLI prints the whole log first.
+	LogTail = 2000
 )
 
 // ErrOutputTooLarge indicates a CLI call produced more output than allowed.
@@ -68,8 +72,7 @@ func (c *ExecClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	// Ctrl+C that hits `system start` while it brings the service back. They
 	// have no terminal input, so being in the background does not matter.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stderr := &capBuffer{cap: maxStderr}
-	cmd.Stderr = stderr
+	explain := CaptureStderr(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("container %v: %w", args, err)
@@ -92,20 +95,35 @@ func (c *ExecClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	if readErr != nil {
 		return nil, fmt.Errorf("container %v: read output: %w", args, readErr)
 	}
-	if err == nil {
-		return out, nil
+	if err != nil {
+		return nil, explain(err)
 	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	return out, nil
+}
+
+// CaptureStderr keeps a bounded copy of cmd's stderr. The returned function
+// turns the error of cmd.Wait into ErrAPIServerDown, ErrNotFound or a
+// CLIError quoting it. Call it before cmd is started.
+func CaptureStderr(cmd *exec.Cmd) func(error) error {
+	stderr := &capBuffer{cap: maxStderr}
+	cmd.Stderr = stderr
+	return func(err error) error {
+		if err == nil {
+			return nil
+		}
+		args := cmd.Args[1:]
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			// context timeout, pipes still held after WaitDelay, ...
+			return fmt.Errorf("container %v: %w", args, err)
+		}
 		// ee.Stderr is only populated by Output(); use the captured buffer
 		s := stderr.String()
 		if mapped := classifyStderr(s); mapped != nil {
-			return nil, mapped
+			return mapped
 		}
-		return nil, &CLIError{Args: args, Stderr: s, ExitCode: ee.ExitCode()}
+		return &CLIError{Args: args, Stderr: s, ExitCode: ee.ExitCode()}
 	}
-	// binary missing, context timeout, ...
-	return nil, fmt.Errorf("container %v: %w", args, err)
 }
 
 // capBuffer keeps at most cap bytes and discards the rest, reporting every
@@ -260,10 +278,10 @@ func (c *ExecClient) LogsCmd(id string, follow bool) *exec.Cmd {
 	if follow {
 		args = append(args, "--follow")
 	}
-	args = append(args, "--", id)
+	args = append(args, "-n", strconv.Itoa(LogTail), "--", id)
 	// #nosec G204 -- fixed binary, args as an array, id behind "--"
 	cmd := exec.Command(c.bin(), args...)
-	// the logs screen kills this from the update loop; see waitDelay
+	// the logs screen may kill this while descendants hold its pipes
 	cmd.WaitDelay = waitDelay
 	return cmd
 }

@@ -104,7 +104,7 @@ func TestMenuAndConfirmStripTerminalEscapes(t *testing.T) {
 func TestLogsScreenStripsTerminalEscapes(t *testing.T) {
 	app := evilApp(t)
 	l := newLogsScreen(app, evil)
-	l.update(logLineMsg{line: evil})
+	l.append([]string{evil})
 	assertNoEscapes(t, "logs screen", l.view(120, 40))
 }
 

@@ -3,9 +3,12 @@ package ui
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os/exec"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -159,14 +162,25 @@ func execShellCmd(c cli.Client, cfg config.Config, id string) tea.Cmd {
 	})
 }
 
-// logSession streams `container logs --follow` into tea messages.
+const (
+	// maxLogLine cuts single log lines; the rest of the line is skipped.
+	maxLogLine = 4 << 10
+	// logBatchDelay is how long lines are collected into one message. Each
+	// message redraws the whole buffer, so this bounds the redraws per second
+	// no matter how fast a container logs.
+	logBatchDelay = 50 * time.Millisecond
+)
+
+// logSession streams `container logs --follow` line by line.
 type logSession struct {
+	lines  chan string
+	err    error // why the stream ended; set before lines is closed
 	cancel func()
-	ch     chan tea.Msg
 }
 
 func startLogSession(c cli.Client, id string) (*logSession, tea.Cmd, error) {
 	cmd := c.LogsCmd(id, true)
+	explain := cli.CaptureStderr(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, nil, err
@@ -175,45 +189,86 @@ func startLogSession(c cli.Client, id string) (*logSession, tea.Cmd, error) {
 		return nil, nil, err
 	}
 	done := make(chan struct{})
-	ch := make(chan tea.Msg, 256)
-	go func() {
-		defer close(ch)
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for sc.Scan() {
-			select {
-			// lines are sanitized where they enter the screen buffer
-			// (logsScreen.update), so every rendering path is covered
-			case ch <- logLineMsg{line: sc.Text()}:
-			case <-done:
-				return
-			}
-		}
-		select {
-		case ch <- logStreamEndMsg{err: sc.Err()}:
-		case <-done:
-		}
-	}()
 	s := &logSession{
-		ch: ch,
+		lines: make(chan string, 256),
+		// Runs in the update loop, so it must not wait for the process: the
+		// reader below does. Closing the pipe unblocks it even if a
+		// descendant of the killed process still holds the other end.
 		cancel: func() {
 			close(done)
 			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			_ = stdout.Close()
 		},
 	}
-	return s, waitForLogCmd(ch), nil
+	go func() {
+		defer close(s.lines)
+		r := bufio.NewReaderSize(stdout, maxLogLine)
+		for {
+			line, err := readLogLine(r)
+			if err != nil {
+				s.err = explain(cmd.Wait())
+				if s.err == nil && !errors.Is(err, io.EOF) {
+					s.err = err
+				}
+				return
+			}
+			select {
+			// lines are sanitized where they enter the screen buffer
+			// (logsScreen.update), so every rendering path is covered
+			case s.lines <- line:
+			case <-done:
+				_ = cmd.Wait()
+				return
+			}
+		}
+	}()
+	return s, waitForLogCmd(s), nil
 }
 
-// waitForLogCmd delivers the next log message; the logs screen re-issues it
-// after every received message (standard Bubble Tea channel consumption).
-func waitForLogCmd(ch chan tea.Msg) tea.Cmd {
+// readLogLine returns the next line without its line break. An oversized one
+// is cut and marked instead of failing the stream: reopening the view would
+// only run into the same line again.
+func readLogLine(r *bufio.Reader) (string, error) {
+	b, more, err := r.ReadLine()
+	if err != nil {
+		return "", err
+	}
+	line := string(b)
+	if !more {
+		return line, nil
+	}
+	for more && err == nil {
+		_, more, err = r.ReadLine()
+	}
+	return strings.ToValidUTF8(line, "") + "…", nil
+}
+
+// waitForLogCmd delivers the next batch of log lines; the logs screen
+// re-issues it after every message (standard Bubble Tea channel consumption).
+func waitForLogCmd(s *logSession) tea.Cmd {
 	return func() tea.Msg {
-		msg, ok := <-ch
+		line, ok := <-s.lines
 		if !ok {
-			return nil
+			return logStreamEndMsg{session: s, err: s.err}
 		}
-		return msg
+		batch, size := []string{line}, len(line)
+		flush := time.After(logBatchDelay)
+		for len(batch) < maxLogLines && size < maxLogBytes {
+			select {
+			case line, ok := <-s.lines:
+				if !ok {
+					return logLinesMsg{session: s, lines: batch}
+				}
+				batch = append(batch, line)
+				size += len(line)
+			case <-flush:
+				return logLinesMsg{session: s, lines: batch}
+			}
+		}
+		// A full batch still waits its turn. Meanwhile the pipe fills up and
+		// holds back the CLI, which only reads a file.
+		<-flush
+		return logLinesMsg{session: s, lines: batch}
 	}
 }
 

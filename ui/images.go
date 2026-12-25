@@ -13,7 +13,7 @@ import (
 // imagesScreen is the images tab: a read-only list with delete action.
 type imagesScreen struct {
 	app    *App
-	cursor int
+	cursor listCursor
 }
 
 func newImagesScreen(app *App) *imagesScreen {
@@ -29,15 +29,20 @@ func (s *imagesScreen) rows() []cli.Image {
 	return imgs
 }
 
+func imageNames(rows []cli.Image) []string {
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i] = r.Configuration.Name
+	}
+	return names
+}
+
 func (s *imagesScreen) selected() *cli.Image {
 	rows := s.rows()
 	if len(rows) == 0 {
 		return nil
 	}
-	if s.cursor >= len(rows) {
-		s.cursor = len(rows) - 1
-	}
-	return &rows[s.cursor]
+	return &rows[s.cursor.index(imageNames(rows))]
 }
 
 func (s *imagesScreen) update(msg tea.Msg) (screen, tea.Cmd) {
@@ -45,17 +50,12 @@ func (s *imagesScreen) update(msg tea.Msg) (screen, tea.Cmd) {
 	if !ok {
 		return s, nil
 	}
+	if s.cursor.key(key.String(), imageNames(s.rows())) {
+		return s, nil
+	}
 	switch key.String() {
 	case "q", "ctrl+c":
 		return s, tea.Quit
-	case "j", "down":
-		if s.cursor < len(s.rows())-1 {
-			s.cursor++
-		}
-	case "k", "up":
-		if s.cursor > 0 {
-			s.cursor--
-		}
 	case "h", "?":
 		return s, s.app.push(newHelpScreen())
 	case "enter":
@@ -91,7 +91,10 @@ func (s *imagesScreen) view(width, height int) string {
 	b.WriteString(styleColHead.Render(strings.Join(head, "  ")))
 	b.WriteString("\n")
 
-	for i, img := range rows {
+	names := imageNames(rows)
+	selected := s.cursor.index(names)
+	start, end := s.cursor.window(names, height, 1)
+	for i, img := range rows[start:end] {
 		cells := []string{
 			pad(img.Configuration.Name, refWidth),
 			pad(img.ShortDigest(), 12),
@@ -99,7 +102,7 @@ func (s *imagesScreen) view(width, height int) string {
 			fmt.Sprintf("%d", len(img.Variants)),
 		}
 		line := strings.Join(cells, "  ")
-		if i == s.cursor {
+		if start+i == selected {
 			line = styleSelected.Render(line)
 		}
 		b.WriteString(line)

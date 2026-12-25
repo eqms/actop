@@ -96,8 +96,17 @@ why; new ones need the same justification, not a blanket exclusion.
 
 **Bounded subprocess I/O.** `ExecClient.run` caps stdout at 64 MiB and stderr at
 64 KiB, and every command sets `WaitDelay`. Without it, a child that spawns its
-own children keeps the inherited pipes open and `Wait` blocks forever — in the
-log path that runs inside the update loop and freezes the UI.
+own children keeps the inherited pipes open and `Wait` blocks forever.
+
+**The log view must stay cheap.** Every refresh re-measures the whole buffer,
+so lines arrive in batches at most every 50 ms (`logBatchDelay`), single lines
+are cut at 4 KiB and the buffer is bounded in lines and bytes. Closing a log
+runs in the update loop: it kills the process and closes the pipe but leaves
+`Wait` to the reader goroutine. Log messages carry their session, because a
+late one is delivered to whatever screen is on top by then.
+
+**A selection is an ID, not a row** (`ui/cursor.go`, as in ctop). Polls add,
+remove and reorder rows between two key presses.
 
 ## Bubble Tea v2 specifics
 

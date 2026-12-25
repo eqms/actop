@@ -13,7 +13,7 @@ import (
 // volumesScreen is the volumes tab: a read-only list with delete action.
 type volumesScreen struct {
 	app    *App
-	cursor int
+	cursor listCursor
 }
 
 func newVolumesScreen(app *App) *volumesScreen {
@@ -29,15 +29,20 @@ func (v *volumesScreen) rows() []cli.Volume {
 	return vols
 }
 
+func volumeNames(rows []cli.Volume) []string {
+	names := make([]string, len(rows))
+	for i, r := range rows {
+		names[i] = r.Configuration.Name
+	}
+	return names
+}
+
 func (v *volumesScreen) selected() *cli.Volume {
 	rows := v.rows()
 	if len(rows) == 0 {
 		return nil
 	}
-	if v.cursor >= len(rows) {
-		v.cursor = len(rows) - 1
-	}
-	return &rows[v.cursor]
+	return &rows[v.cursor.index(volumeNames(rows))]
 }
 
 func (v *volumesScreen) update(msg tea.Msg) (screen, tea.Cmd) {
@@ -45,17 +50,12 @@ func (v *volumesScreen) update(msg tea.Msg) (screen, tea.Cmd) {
 	if !ok {
 		return v, nil
 	}
+	if v.cursor.key(key.String(), volumeNames(v.rows())) {
+		return v, nil
+	}
 	switch key.String() {
 	case "q", "ctrl+c":
 		return v, tea.Quit
-	case "j", "down":
-		if v.cursor < len(v.rows())-1 {
-			v.cursor++
-		}
-	case "k", "up":
-		if v.cursor > 0 {
-			v.cursor--
-		}
 	case "h", "?":
 		return v, v.app.push(newHelpScreen())
 	case "enter":
@@ -91,7 +91,10 @@ func (v *volumesScreen) view(width, height int) string {
 	b.WriteString(styleColHead.Render(strings.Join(head, "  ")))
 	b.WriteString("\n")
 
-	for i, vol := range rows {
+	names := volumeNames(rows)
+	selected := v.cursor.index(names)
+	start, end := v.cursor.window(names, height, 1)
+	for i, vol := range rows[start:end] {
 		c := vol.Configuration
 		cells := []string{
 			pad(c.Name, nameWidth),
@@ -101,7 +104,7 @@ func (v *volumesScreen) view(width, height int) string {
 			safe(c.Source),
 		}
 		line := strings.Join(cells, "  ")
-		if i == v.cursor {
+		if start+i == selected {
 			line = styleSelected.Render(line)
 		}
 		b.WriteString(line)

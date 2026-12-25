@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -180,5 +181,14 @@ while [ ! -e "`+release+`" ]; do sleep 0.05; done`, 1024)
 	}
 	if err := <-done; err != nil {
 		t.Errorf("SystemStart: %v", err)
+	}
+}
+
+// Without -n the CLI replays the whole log, which the viewer would only read
+// to throw away.
+func TestLogsCmdAsksForTail(t *testing.T) {
+	want := []string{"container", "logs", "--follow", "-n", "2000", "--", "-web"}
+	if got := New().LogsCmd("-web", true).Args; !slices.Equal(got, want) {
+		t.Errorf("args = %q, want %q", got, want)
 	}
 }
