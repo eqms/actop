@@ -22,6 +22,13 @@ func TestLine(t *testing.T) {
 		{"bare esc removed", "a\x1bb", "a"},
 		{"del removed", "a\x7fb", "ab"},
 		{"c1 removed", "a\u0085b", "ab"},
+		// "a<RLO>gpj.exe" would be drawn as "aexe.jpg".
+		{"right-to-left override removed", "a\u202egpj.exe", "agpj.exe"},
+		{"bidi embeddings removed", "a\u202ab\u202bc\u202cd\u202de", "abcde"},
+		{"bidi isolates removed", "a\u2066b\u2067c\u2068d\u2069e", "abcde"},
+		{"bidi marks removed", "a\u200eb\u200fc\u061cd", "abcd"},
+		{"right-to-left letters kept", "שלום مرحبا", "שלום مرحبا"},
+		{"emoji joiner kept", "👩\u200d💻", "👩\u200d💻"},
 		{"empty", "", ""},
 	}
 	for _, tt := range tests {

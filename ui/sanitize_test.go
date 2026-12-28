@@ -39,6 +39,9 @@ func evilApp(t *testing.T) *App {
 		Configuration: cli.Configuration{
 			Image:        cli.ImageRef{Reference: evil},
 			CreationDate: time.Now(),
+			PublishedPorts: []cli.PublishedPort{{
+				HostPort: 8080, ContainerPort: 80, Proto: evil,
+			}},
 			InitProcess: cli.InitProcess{
 				Environment: []string{
 					"HOME=" + evil,

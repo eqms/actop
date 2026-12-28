@@ -130,8 +130,9 @@ updateCheck = true       # täglicher Versionscheck; ACTOP_NO_UPDATE_CHECK=1 dea
   liefert Env-Variablen sonst im Klartext.
 - Subprozesse laufen ohne Shell-Interpreter (kein `sh -c` mit Nutzereingaben);
   die Exec-Shell ist whitelisted.
-- Container-Logs werden vor dem Rendern von ANSI-/OSC-Escape-Sequenzen und
-  Steuerzeichen befreit (kein Clipboard-Hijack/Titel-Spoofing durch bösartige
+- Container-Logs und alle Angaben zu Containern werden vor dem Rendern von
+  ANSI-/OSC-Escape-Sequenzen und Steuerzeichen befreit, auch von solchen, die
+  die Schreibrichtung umkehren (kein Clipboard-Hijack/Titel-Spoofing durch bösartige
   Container-Ausgaben); Namen gehen mit POSIX-`--`-Terminator an die CLI.
 - Der Update-Check fragt einmal täglich `api.github.com` nach den neuesten
   Releases — ohne Token, ohne Telemetrie, und nur nach Versionsnummern.
@@ -292,8 +293,9 @@ updateCheck = true       # daily release check; ACTOP_NO_UPDATE_CHECK=1 turns it
   otherwise exposes env variables in plaintext.
 - Subprocesses run without a shell interpreter (no `sh -c` with user input);
   the exec shell is whitelisted.
-- Container logs are stripped of ANSI/OSC escape sequences and control
-  characters before rendering (no clipboard hijacking/title spoofing via
+- Container logs and all container details are stripped of ANSI/OSC escape
+  sequences and control characters before rendering, including those that
+  reverse the writing direction (no clipboard hijacking/title spoofing via
   malicious container output); names are passed to the CLI behind the POSIX
   `--` terminator.
 - The update check queries `api.github.com` once a day for the latest

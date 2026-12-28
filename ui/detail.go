@@ -58,7 +58,7 @@ func (d *detailScreen) content() string {
 	if len(c.Ports) > 0 {
 		ports := make([]string, len(c.Ports))
 		for i, p := range c.Ports {
-			ports[i] = fmt.Sprintf("localhost:%d→%d/%s", p.HostPort, p.ContainerPort, p.Proto)
+			ports[i] = fmt.Sprintf("localhost:%d→%d/%s", p.HostPort, p.ContainerPort, safe(p.Proto))
 		}
 		line("ports", strings.Join(ports, ", "))
 	}
