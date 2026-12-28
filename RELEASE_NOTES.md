@@ -6,7 +6,7 @@
 
 ## Deutsche Release Notes
 
-### v0.10.0 (2026-12-25)
+### v0.10.0 (2026-12-28)
 
 **Wer das fertige Binary von GitHub nutzt, sollte aktualisieren:** v0.9.0
 wurde mit Go 1.26.8 gebaut, dessen Standardbibliothek 13 bekannte
@@ -267,7 +267,7 @@ Erstes Release — ctop-ähnliche Terminal-UI für Apple Container (macOS 26, Ap
 
 ## English Release Notes
 
-### v0.10.0 (2026-12-25)
+### v0.10.0 (2026-12-28)
 
 **If you use the prebuilt binary from GitHub, please update:** v0.9.0 was
 built with Go 1.26.8, whose standard library has 13 known vulnerabilities in
