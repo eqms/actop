@@ -6,6 +6,18 @@
 
 ## Deutsche Release Notes
 
+### v0.10.1 (2026-12-29)
+
+Zwei Korrekturen an der Anzeige, sonst ändert sich nichts.
+
+- **Unsichtbare Zeichen, die die Schreibrichtung umkehren, werden entfernt.**
+  Damit konnte ein Name in manchen Terminals anders aussehen, als er lautet,
+  auch in der Rückfrage vor dem Löschen. Das gilt überall, wo actop Angaben
+  zu Containern, Images und Volumes oder Logzeilen anzeigt. Arabische und
+  hebräische Schrift bleibt erhalten.
+- **Detailansicht:** Das Protokoll einer Portfreigabe wird jetzt wie alle
+  anderen Angaben von Steuerzeichen befreit.
+
 ### v0.10.0 (2026-12-28)
 
 **Wer das fertige Binary von GitHub nutzt, sollte aktualisieren:** v0.9.0
@@ -266,6 +278,18 @@ Erstes Release — ctop-ähnliche Terminal-UI für Apple Container (macOS 26, Ap
 ---
 
 ## English Release Notes
+
+### v0.10.1 (2026-12-29)
+
+Two display fixes, nothing else changes.
+
+- **Invisible characters that reverse the writing direction are removed.**
+  In some terminals they could make a name look different from what it is,
+  even in the prompt before deleting. This applies wherever actop shows
+  container, image and volume details or log lines. Arabic and Hebrew text
+  is kept.
+- **Detail view:** the protocol of a published port is now stripped of
+  control characters like every other value.
 
 ### v0.10.0 (2026-12-28)
 
