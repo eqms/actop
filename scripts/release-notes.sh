@@ -40,7 +40,8 @@ notes=$(awk -v tag="$tag" '
 	END                { flush() }
 ' "$file")
 
-if [ -z "$notes" ]; then
+# Headings alone are not an entry.
+if ! printf '%s\n' "$notes" | grep -qv -e '^$' -e '^#'; then
 	echo "$0: $file has no English entry for $tag" >&2
 	exit 1
 fi

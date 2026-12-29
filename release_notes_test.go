@@ -13,6 +13,11 @@ const notesScript = "scripts/release-notes.sh"
 // runNotes runs the script the release job uses for the text of the release page.
 func runNotes(t *testing.T, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	// Reading the script makes it an input of the test cache; otherwise a
+	// changed script would still report the old, cached result.
+	if _, err := os.ReadFile(notesScript); err != nil {
+		t.Fatal(err)
+	}
 	var out, errOut strings.Builder
 	cmd := exec.Command("sh", append([]string{notesScript}, args...)...) // #nosec G204 -- fixed script, test arguments
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -67,6 +72,10 @@ wrapped.
 - Candidate.
 
 ### v1.0.0 (2025-12-31)
+
+### v0.9.1 (2025-12-31)
+
+#### Fixed
 
 ### v0.9.0 (2025-12-30)
 
@@ -123,6 +132,7 @@ func TestReleaseNotesScript(t *testing.T) {
 		{"dots are not wildcards", "v0.9..", file},
 		{"entry only in German", "v1.1.0", file},
 		{"entry without text", "v1.0.0", file},
+		{"entry with nothing but a heading", "v0.9.1", file},
 		{"no version", "", file},
 		{"missing file", "v1.2.0", file + ".missing"},
 	} {
