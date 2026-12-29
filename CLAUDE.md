@@ -131,3 +131,6 @@ rendering backend — do not bump it independently.
   `RELEASE_NOTES.md`, dated ISO (`### v0.6.0 (2026-08-03)`) like the existing ones.
 - Design specs and implementation plans go under `docs/superpowers/`.
 - Tagging `v*` triggers release + Homebrew formula update in `eqms/homebrew-tap`.
+  The release page takes its text from the English half of `RELEASE_NOTES.md`
+  (`scripts/release-notes.sh`); a version without an entry in both halves
+  fails the tests, and a tag without one is not released.
