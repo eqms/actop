@@ -16,13 +16,7 @@ permissions:
 # standard-library vulnerabilities (v0.9.0 did, with 1.26.8).
 jobs:
   test:
-    # macOS is the only platform actop ships for: signals, process groups and
-    # the vulnerability scan differ from Linux. Linux stays for quick feedback.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,11 +35,33 @@ jobs:
         run: go tool cover -func=coverage.out | tail -1
 
       - name: Upload coverage
-        if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: coverage.out
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          govulncheck ./...
+
+  # macOS is the only platform actop ships for: signals, process groups and
+  # the vulnerability scan differ from Linux. Deliberately not in the needs of
+  # build: GitHub's macOS runners can stay unavailable, and that must not block
+  # a release. Check this job by hand before tagging.
+  test-macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          check-latest: true
+
+      - name: Run tests
+        run: go test -race ./...
 
       - name: Run govulncheck
         run: |
